@@ -13,3 +13,7 @@ et on en commence un autre ; « Mes dossiers » (le nom du dossier, en haut) les
 « Supprimer du téléphone ». Chaque dossier garde son propre dossier dans le Drive, et l'envoi continue même quand un autre dossier est ouvert.
 Dictée : une seule case par catégorie ; chaque photo s'y marque « [photo N] », N étant son numéro dans le relevé et dans le Drive.
 La liste à cocher reste accessible en petit, en bas de l'accueil.
+
+Version 15 : alertes rouges en haut tant que l'envoi au Drive n'est pas activé ou que la mémoire de l'appli n'est pas protégée par le téléphone ;
+« Vérifier ce téléphone » (Mes dossiers) donne un rapport en lecture seule à copier pour Claude, et récupère les photos restées sans dossier ;
+bouton « Nouvelle version prête » ; seule la page de l'appli devient sa copie hors réseau.

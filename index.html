@@ -116,6 +116,13 @@ header .dos.fini small{color:#ffe2b3;opacity:1}
 .fini h3{color:var(--acc)}
 .bandeau{margin-bottom:14px}
 .lnk.petit{font-size:14px;font-weight:600}
+/* Protection (version 15) : alertes rouges tant que l'envoi au Drive ou la mémoire ne sont pas sûrs */
+.veille{background:var(--red);color:#fff;padding:10px 16px;font-size:15px;line-height:1.35}
+.veille+.veille{border-top:1px solid rgba(255,255,255,.35)}
+.veille button{display:flex;width:100%;margin-top:8px;background:#fff;color:var(--red);border:0;font-weight:700;min-height:44px}
+.majdispo{display:flex;width:100%;border-radius:0;background:var(--g);color:#fff;border:0;font-weight:700;min-height:48px}
+pre.rapport{white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.4;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0}
+ol.etapes{padding-left:22px;margin:8px 0}ol.etapes li{margin:6px 0}
 .dossier h3{overflow-wrap:anywhere}
 .dossier.ouvert{border:2px solid var(--g)}
 .dossier .sub{margin:2px 0 0}
@@ -131,6 +138,8 @@ textarea.dict.bloc{min-height:200px}
 <body>
 <header><button type="button" class="dos" id="dosBtn"><small id="dosLab">Dossier en cours ›</small><span id="dosNom">Pathologies audit</span></button><button type="button" id="editBtn">Modifier la liste</button></header>
 <div class="alerte" id="alerte" role="alert" hidden></div>
+<div id="veille" role="alert"></div>
+<button type="button" class="majdispo" id="maj" hidden>Nouvelle version de l'appli prête : touche ici pour l'ouvrir</button>
 <main class="wrap" id="view"></main>
 <div class="bar"><button type="button" id="homeBtn">Catégories</button><button type="button" class="main" id="relBtn">Relevé (0)</button></div>
 <div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
@@ -298,6 +307,9 @@ let visit=prepare(stored&&Array.isArray(stored.items)?stored:newVisit());
 function lireGardes(){gardes={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k||k.indexOf(PD)!==0)continue;const v=LS.get(k);if(v&&Array.isArray(v.items)&&typeof v.id==="string"&&k===PD+v.id)gardes[v.id]=prepare(v)}}catch(e){}}
 lireGardes();
 if(gardes[visit.id]){delete gardes[visit.id];try{localStorage.removeItem(PD+visit.id)}catch(e){}}
+/* Repère (version 15) : depuis quand la mémoire de l'appli existe sur ce téléphone. Si le téléphone la vide, cette date change. */
+let depuis=null;try{depuis=localStorage.getItem("pa_depuis");if(!depuis){depuis=new Date().toISOString();localStorage.setItem("pa_depuis",depuis)}}catch(e){}
+let protege=null;const enWebView=/; wv\)/.test(navigator.userAgent);
 /* dossier terminé : protégé, rien ne s'y modifie sans « Rouvrir pour modifier » */
 function ro(){return !!visit.fin}
 const MSG_RO="Dossier terminé : « Rouvrir pour modifier », ou « + Nouveau dossier » pour un autre audit";
@@ -718,6 +730,61 @@ function panneauTermine(){const n=nomD(visit),e=etatDrive();
     '<div class="row"><button type="button" data-act="close">Plus tard</button><button type="button" class="main" data-act="creer">Commencer</button></div>')}
 const bandeau=()=>'<section class="card fini bandeau"><h3>Dossier terminé le '+esc(dateFr(visit.fin))+'</h3><p class="sub">Il est protégé. Pour un autre audit : « + Nouveau dossier ».</p><div class="row"><button type="button" class="main" data-act="nouveau">+ Nouveau dossier</button><button type="button" data-act="rouvrir">Rouvrir pour modifier</button></div></section>';
 
+/* ---------- Protection et vérification du téléphone (version 15) ---------- */
+function majVeille(){const el=$("veille");if(!el)return;const t=[];
+  if(enWebView)t.push('<div class="veille"><b>Tu n\'es pas dans l\'appli installée.</b> Ici, ce que tu relèves n\'est pas gardé dans ton appli : ouvre l\'appli Pathologies par son icône.</div>');
+  if(!drive)t.push('<div class="veille"><b>Envoi au Drive pas activé :</b> tes photos et ton relevé restent seulement dans ce téléphone.<button type="button" data-act="activation">Activer l\'envoi au Drive</button></div>');
+  if(protege===false)t.push('<div class="veille"><b>Mémoire de l\'appli pas protégée :</b> le téléphone peut la vider.<button type="button" data-act="proteger">Que faire ?</button></div>');
+  const h=t.join("");if(el.innerHTML!==h)el.innerHTML=h}
+function verifierProtection(demander){try{if(!navigator.storage||!navigator.storage.persisted){majVeille();return}
+  navigator.storage.persisted().then(p=>{if(p){protege=true;majVeille();return}
+    return navigator.storage.persist().then(q=>{protege=!!q;majVeille();if(demander)toast(q?"Mémoire protégée":"Le téléphone ne la protège pas encore",3500)})}).catch(()=>{})}catch(e){}}
+const panneauProteger=()=>showPanel('<h2>Protéger la mémoire de l\'appli</h2><p>Sans cette protection, le téléphone peut vider la mémoire de l\'appli (relevés et photos), par exemple quand il manque de place.</p><ol class="etapes"><li>Ouvre toujours l\'appli par son <b>icône</b>.</li><li>Si l\'icône n\'a pas été installée par Chrome : ouvre l\'appli dans Chrome, menu ⋮, puis « Installer l\'appli » (ou « Ajouter à l\'écran d\'accueil », puis « Installer »).</li><li>Garde de la place libre sur le téléphone.</li><li>Active l\'envoi au Drive : chaque photo part dès qu\'il y a du réseau.</li></ol><div class="row"><button type="button" data-act="close">OK</button><button type="button" class="main" data-act="reproteger">Réessayer la protection</button></div>');
+const mo=n=>n==null?"?":n>=1e9?(n/1e9).toFixed(1).replace(".",",")+" Go":(n/1e6).toFixed(1).replace(".",",")+" Mo";
+/* photos du téléphone qui ne sont plus rattachées à aucun dossier (mémoire des textes vidée, photos restées) */
+function photosSansDossier(){const ref=new Set();[visit,...Object.values(gardes)].forEach(d=>d.items.forEach(i=>i.ph.forEach(p=>ref.add(p.f))));return Object.keys(blobs).filter(f=>!ref.has(f)).sort()}
+async function rapportTel(){
+  if(!pret){try{await idbAll()}catch(e){}}
+  const L=["Vérification appli Pathologies, version 15, le "+quand(new Date().toISOString())];
+  let det="";try{if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues){const h=await navigator.userAgentData.getHighEntropyValues(["model","platformVersion","fullVersionList"]);
+    const br=(h.fullVersionList||[]).map(b=>b.brand+" "+b.version).filter(x=>!/Not.?A.?Brand|Chromium/i.test(x)).join(", ");
+    if(br||h.model)det=(br||"?")+" · Android "+(h.platformVersion||"?")+" · "+(h.model||"modèle ?")}}catch(e){}
+  if(det)L.push("Navigateur : "+det);
+  L.push("Agent : "+navigator.userAgent);
+  L.push("Ouverte comme : "+(matchMedia("(display-mode: standalone)").matches?"appli installée":matchMedia("(display-mode: minimal-ui)").matches?"appli (barre réduite)":"onglet du navigateur")+(enWebView?" · dans le navigateur d'une autre appli":"")+(document.referrer?" · venue de "+document.referrer:""));
+  let pers="inconnue";try{pers=(await navigator.storage.persisted())?"oui":"non"}catch(e){}
+  L.push("Mémoire protégée : "+pers);
+  try{const e=await navigator.storage.estimate();L.push("Place : "+mo(e.usage)+" utilisés, "+mo(e.quota)+" possibles")}catch(e){}
+  L.push("Mémoire de l'appli depuis le : "+(depuis?quand(depuis):"inconnu"));
+  const cles=[];try{for(let i=0;i<localStorage.length;i++)cles.push(localStorage.key(i))}catch(e){}
+  L.push("Clés du site ("+cles.length+") : "+cles.sort().join(", "));
+  L.push("Envoi au Drive : "+(drive?"activé":"pas activé"));
+  L.push("Dossier ouvert : commencé le "+quand(visit.debut)+", "+visit.items.length+" relevé(s), "+photosNum().length+" photo(s)"+(visit.fin?", terminé":""));
+  L.push("Dossiers gardés : "+Object.values(gardes).filter(d=>d.id!==visit.id).length);
+  let bases="?";try{if(indexedDB.databases)bases=(await indexedDB.databases()).map(d=>d.name).join(", ")||"aucune"}catch(e){}
+  L.push("Bases du site : "+bases);
+  const nb=Object.keys(blobs).length,taille=Object.values(blobs).reduce((a,b)=>a+(b.size||0),0);
+  L.push("Photos dans le téléphone : "+nb+" ("+mo(taille)+"), dont "+photosSansDossier().length+" sans dossier");
+  L.push("Réseau : "+(navigator.onLine===false?"non":"oui"));
+  return L.join("\n");
+}
+async function panneauVerif(){
+  showPanel('<h2>Vérifier ce téléphone</h2><p class="sub">Lecture seule : rien n\'est modifié.</p><pre class="rapport" id="rapport">Vérification en cours…</pre>');
+  const t=await rapportTel(),orph=photosSansDossier();
+  showPanel('<h2>Vérifier ce téléphone</h2><p class="sub">Lecture seule : rien n\'est modifié.</p><pre class="rapport" id="rapport">'+esc(t)+'</pre>'+
+    (orph.length?'<p class="dst att">'+orph.length+' photo'+s_(orph.length)+' du téléphone ne sont plus dans aucun dossier.</p><div class="row"><button type="button" class="main wide" data-act="recuperer">Les récupérer dans un dossier « Photos retrouvées »</button></div>':'')+
+    '<div class="row"><button type="button" data-act="close">Fermer</button><button type="button" class="main" data-act="copierRapport">Copier pour Claude</button></div>');
+  panneauVerif.t=t}
+/* photos retrouvées : un nouveau dossier, une catégorie « Photos retrouvées », les photos dedans ; elles partent ensuite au Drive comme les autres */
+function recupererPhotos(){const fs=photosSansDossier();if(!fs.length)return toast("Aucune photo à récupérer");
+  const B=newVisit();B.nom="Photos retrouvées le "+dateFr(B.debut);const id=uid("x");B.autres=[{id,titre:"Photos retrouvées"}];
+  if(!basculer(B))return;const c=CAT(id);if(!c)return;
+  const it=addItem(c,{n:"Dictée",c:"",libre:1,dict:1,bloc:1});
+  fs.forEach(f=>it.ph.push({f,a:null}));
+  const num={};photosNum().forEach(x=>{num[x.p.f]=x.n});it.ph.forEach(p=>{p.m=num[p.f]});
+  it.t="Photos retrouvées dans le téléphone, sans leur relevé : "+it.ph.map(p=>"[photo "+p.m+"]").join(" ");it.constat=build(it);
+  changed();planifier(1500);view="rel";render();window.scrollTo(0,0);toast(fs.length+" photo"+s_(fs.length)+" récupérée"+s_(fs.length))}
+
 /* ---------- Affichage ---------- */
 function fit(t){t.style.height="auto";t.style.height=Math.max(88,t.scrollHeight+2)+"px"}
 function fitAll(root){root.querySelectorAll("textarea").forEach(fit)}
@@ -731,7 +798,7 @@ function render(){
   if(view==="cat"&&!CAT(cur))view="home";
   if(mode==="dictee")edit=false;
   const lect=ro();
-  updateBar();majTete();
+  updateBar();majTete();majVeille();
   $("editBtn").hidden=view==="rel"||view==="dos"||(view==="cat"&&!!CAT(cur).libreCat)||(view==="home"&&mode==="dictee")||(lect&&!edit);$("editBtn").textContent=edit?"Terminer":"Modifier la liste";
   const v=$("view");
   if(view==="home"){
@@ -741,7 +808,7 @@ function render(){
     '<div class="grid">'+(edit?CATS:allCats()).map(c=>tuile(c,md,l)).join("")+(edit||l?'':'<button type="button" class="cat plus" data-act="newAutre"><span>+ Autre catégorie</span><small>Ton titre, '+(md?"ta dictée":"tes constats")+'</small></button>')+'</div>'+
     (edit?'<p class="note">Choisis une catégorie pour ajouter ou masquer des pathologies.</p>':l?'':md?'<p class="note">Touche une catégorie, puis le micro du clavier : dicte tout ce que tu vois, avec l\'endroit. Prends tes photos au fil de l\'eau : chacune se marque dans le texte.</p>':'<p class="note">Liste proposée, à valider : « Modifier la liste » pour ajouter ou masquer des pathologies.</p>')+
     (edit||l?'':'<div class="row"><button type="button" class="lnk petit" data-mode="'+(md?"liste":"dictee")+'">'+(md?"Liste à cocher (quand tu ne peux pas parler)":"‹ Revenir à la dictée")+'</button></div>')+
-    '<p class="note">Version 14 du 10/12/2026</p>';
+    '<p class="note">Version 15 du 10/12/2026</p>';
   }else if(view==="dos"){
     const autresD=Object.values(gardes).filter(d=>d.id!==visit.id);
     const enc=autresD.filter(d=>!d.fin).sort((a,b)=>String(b.debut).localeCompare(String(a.debut)));
@@ -751,7 +818,9 @@ function render(){
       (enc.length?'<div class="grp">En cours</div>'+enc.map(d=>carteDossier(d,false)).join(""):'')+
       (fin.length?'<div class="grp">Terminés</div>'+fin.map(d=>carteDossier(d,false)).join(""):'')+
       (autresD.length?'':'<p class="note">Quand tu termines un dossier ou que tu en commences un autre, il se range ici, avec ses photos.</p>')+
-      '<p class="note" id="place"></p>';
+      '<p class="note" id="place"></p>'+
+      '<p class="note">Mémoire de l\'appli sur ce téléphone depuis le '+esc(depuis?quand(depuis):"?")+(protege===true?" · protégée":protege===false?" · pas protégée":"")+'.</p>'+
+      '<div class="row"><button type="button" class="lnk petit" data-act="verif">Vérifier ce téléphone</button></div>';
     placeTel();
   }else if(view==="cat"){
     const c=CAT(cur),ps=shown(c);
@@ -906,6 +975,12 @@ document.addEventListener("click",e=>{
   else if(a==="terminer")terminer();
   else if(a==="rouvrir")rouvrir();
   else if(a==="voirRel")go("rel");
+  else if(a==="proteger")panneauProteger();
+  else if(a==="reproteger")verifierProtection(true);
+  else if(a==="verif")panneauVerif();
+  else if(a==="copierRapport"){if(panneauVerif.t)copy(panneauVerif.t,"Copié : colle-le dans la conversation avec Claude")}
+  else if(a==="recuperer")recupererPhotos();
+  else if(b.id==="maj")location.reload();
   else if(a==="autre"){const c=CAT(cur);const it=addItem(c,{n:"Autre",c:"",libre:1});render();openSheet(it.id);const t=$("sl");if(t)t.focus()}
   else if(a==="newAutre"){nettoyer();const id=uid("x");autres().push({id,titre:""});changed();cur=id;edit=false;go("cat");const t=$("atitre");if(t)t.focus()}
   else if(a==="rmAutre"){const c=CAT(cur);if(!c||!c.libreCat)return;const its=itemsOf(c.id);
@@ -971,6 +1046,7 @@ window.addEventListener("pageshow",e=>{if(e.persisted)reprendre()});
 
 /* ---------- Démarrage ---------- */
 function apresActivation(act){
+  majVeille();
   if(act===true){showPanel('<h2>Envoi direct activé</h2><p>Sur ce téléphone, le relevé et les photos partent maintenant tout seuls dans ton Drive pro, dossier « Pathologies audit », dès qu\'il y a du réseau.</p><p class="dst" id="tst">Vérification de la connexion…</p><div class="row"><button type="button" class="main" data-act="close">OK</button></div>');testDrive();essai=0;dErr="";updateBar();planifier(1500)}
   else if(act==="bad"||act==="coupe")toast("Lien d'activation abîmé : colle plutôt la clé envoyée par Claude (Relevé, Activer l'envoi direct)");
 }
@@ -983,7 +1059,9 @@ window.addEventListener("hashchange",()=>apresActivation(activer()));
 (async()=>{idb=await (idbReady||(idbReady=idbOpen().then(d=>(idb=d))));await idbAll();pret=true;render();if(open)renderSheet();planifier(1500)})();
 window.addEventListener("online",()=>{essai=0;dErr="";planifier(300)});
 window.addEventListener("offline",()=>majDrive());
-try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
+verifierProtection(false);
+/* nouvelle version de l'appli installée pendant qu'elle est ouverte : un bouton pour l'ouvrir, sans rien effacer */
+try{if("serviceWorker" in navigator){const avait=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(avait)$("maj").hidden=false})}}catch(e){}
 if("serviceWorker" in navigator)window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})});
 }
 </script>
