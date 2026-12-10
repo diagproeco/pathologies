@@ -22,3 +22,7 @@ Version 16 : la clé de l'envoi au Drive est aussi gardée par le gestionnaire d
 sauvegarde zip dans Téléchargements (relevé, photos numérotées comme dans le Drive, dossier.json) toute seule toutes les 10 minutes sans réseau s'il y a du nouveau,
 à « C'est terminé » si des photos ne sont pas au Drive, et avec le bouton « Sauvegarder dans le téléphone » ; « Reprendre une sauvegarde » dans Mes dossiers ;
 alerte rouge quand le téléphone n'a presque plus de place.
+
+Version 17 : trois onglets en haut de l'accueil, comme le tri de ses audits : Pathologies (comme avant), Travaux (une case par poste :
+isolation des murs, plafonds et combles, plancher bas, fenêtres et portes, chauffage, eau chaude, ventilation, études et maîtrise d'œuvre, autres travaux ;
+on y dicte les travaux, les métrés et les travaux induits) et Commentaires (une seule dictée). Dans le relevé et le Drive, sous « === TRAVAUX » et « === COMMENTAIRES », sans Conseil.

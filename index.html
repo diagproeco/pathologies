@@ -95,6 +95,10 @@ a.lnk{display:inline-flex;align-items:center;text-decoration:none}
 .modes{display:flex;margin:0 0 14px;border:2px solid var(--g);border-radius:14px;overflow:hidden}
 .modes button{flex:1;border:0;border-radius:0;min-height:52px;font-size:18px;font-weight:800;background:var(--card);color:var(--g)}
 .modes button.on{background:var(--g);color:#fff}
+/* onglets de l'accueil (version 17) : Pathologies, Travaux, Commentaires */
+.onglets button{font-size:15px;padding:6px 4px;min-height:48px}
+.cat.large{grid-column:1/-1;min-height:120px}
+h2.fam{margin:26px 0 4px;padding-top:12px;border-top:2px solid var(--line);color:var(--g)}
 textarea.dict{min-height:140px;font-size:18px}
 .aide{color:var(--mute);font-size:14px;margin:6px 0 0}
 .msg{background:var(--gl);border-radius:12px;padding:12px;font-size:15px;overflow-wrap:anywhere}
@@ -280,7 +284,13 @@ P("Combles aménagés sous rampants","Les combles aménagés sous rampants ne pe
 const ZAUTRE=[["Extérieur",EXT],["Intérieur",INT]],AC={};
 const autres=()=>visit.autres||(visit.autres=[]);
 const mkAutre=a=>{const ti=(a.titre||"").trim(),o=AC[a.id]||(AC[a.id]={id:a.id,d:"",libreCat:1,z:ZAUTRE,p:[]});o.t=ti||"Autres observations";o.s=ti||"Autre catégorie";return o};
-const allCats=()=>[...CATS,...autres().map(mkAutre)];
+/* Travaux et commentaires (version 17), à part des pathologies : un poste par case pour les travaux (comme ses lots),
+   une seule dictée pour les commentaires et particularités du bâtiment. Pas de « Conseil » pour eux. */
+const TRAV=[["t_murs","Isolation des murs"],["t_plaf","Plafonds et combles"],["t_planch","Plancher bas"],["t_menu","Fenêtres et portes"],["t_chauf","Chauffage"],["t_ecs","Eau chaude"],["t_vent","Ventilation"],["t_etudes","Études, maîtrise d'œuvre"],["t_autre","Autres travaux"]]
+  .map(([id,l])=>({id,s:l,t:l,fam:"trav",d:"",z:ZAUTRE,p:[]}));
+const COMM=[{id:"c_comm",s:"Commentaires",t:"Commentaires et particularités du bâtiment",fam:"comm",d:"",z:ZAUTRE,p:[]}];
+const allCats=()=>[...CATS,...autres().map(mkAutre),...TRAV,...COMM];
+const catsPatho=()=>allCats().filter(c=>!c.fam);
 const CAT=id=>allCats().find(c=>c.id===id);
 
 /* ---------- État ---------- */
@@ -298,7 +308,7 @@ function prepare(v){
   if(!Array.isArray(v.autres)){v.autres=[];if(v.items.some(i=>i.cat==="autre")||(v.autreTitre||"").trim())v.autres.push({id:"autre",titre:v.autreTitre||""})}
   delete v.autreTitre;
   /* un constat dont la catégorie n'existe plus reste visible dans une catégorie « Autre » */
-  v.items.forEach(i=>{if(!CATS.some(c=>c.id===i.cat)&&!v.autres.some(a=>a.id===i.cat))v.autres.push({id:i.cat,titre:""})});
+  v.items.forEach(i=>{if(!CATS.some(c=>c.id===i.cat)&&!TRAV.some(c=>c.id===i.cat)&&!COMM.some(c=>c.id===i.cat)&&!v.autres.some(a=>a.id===i.cat))v.autres.push({id:i.cat,titre:""})});
   return v;
 }
 let lastSaved=null;try{lastSaved=localStorage.getItem("pa_visit")}catch(e){}
@@ -324,6 +334,8 @@ const okUrl=u=>typeof u==="string"&&(OKURL.test(u)||(location.hostname==="localh
 let drive=LS.get("pa_drive");if(!(drive&&okUrl(drive.u)&&typeof drive.k==="string"))drive=null;
 /* Façon de remplir : « dictee » (catégorie, dictée au micro du clavier, photo si besoin) ou « liste » (pathologies à cocher) ; l'appli retient le dernier choix */
 let mode=LS.get("pa_mode")==="liste"?"liste":"dictee";
+/* onglet de l'accueil (version 17) : « patho », « trav » ou « comm » ; l'appli retient le dernier */
+let onglet=["trav","comm"].includes(LS.get("pa_onglet"))?LS.get("pa_onglet"):"patho";
 let view="home",cur=null,edit=false,open=null,photoFor=null,viewer=null;
 const itemsOf=cid=>visit.items.filter(i=>i.cat===cid);
 const ordre=c=>{const its=itemsOf(c.id);return c.excl?[...its.filter(i=>!i.libre),...its.filter(i=>i.libre)]:its};
@@ -388,7 +400,7 @@ const consLines=c=>consText(c).split("\n").map(s=>s.replace(/^\s*[•\-]\s*/,"")
 const texteDesc=c=>titre(c)+"\n"+desc(c).map(s=>"• "+s).join("\n");
 const texteCons=c=>consLines(c).map(s=>"• "+s).join("\n");
 const catsUsed=()=>allCats().filter(c=>itemsOf(c.id).length);
-const texteTout=()=>catsUsed().map(c=>texteDesc(c)+"\nConseil :\n"+texteCons(c)).join("\n\n");
+const texteTout=()=>catsUsed().map(c=>c.fam?texteDesc(c):texteDesc(c)+"\nConseil :\n"+texteCons(c)).join("\n\n");
 async function copy(t,msg){
   let ok=false;
   try{await navigator.clipboard.writeText(t);ok=true}catch(e){}
@@ -452,9 +464,11 @@ function photosNum(){let n=0;const out=[];catsUsed().forEach(c=>ordre(c).forEach
 const entete=()=>"Pathologies de l'audit relevées avec l'appli Pathologies audit"+(visit.nom?", visite « "+visit.nom+" »":"")+", le "+new Date(visit.debut).toLocaleDateString("fr-FR")+".\n";
 /* pour Claude : la dictée brute est marquée [dictée], à mettre au propre */
 const descClaude=c=>{const its=ordre(c),l=its.map(i=>{const t=String(i.constat||"").trim();return t?(i.dict?"[dictée] ":"")+t:(i.ph.length?"[photo sans dictée]":"")}).filter(Boolean);if(c.tail&&its.length)l.push(c.tail);return l};
-const corps=all=>catsUsed().map(c=>{const g={};all.filter(x=>x.c===c).forEach(x=>{(g[nomAff(x.i)]=g[nomAff(x.i)]||[]).push(String(x.n))});
-    const lp=Object.keys(g).map(k=>"n° "+et(g[k])+" ("+k+")");
-    return titre(c)+"\n"+descClaude(c).map(s=>"• "+s).join("\n")+"\nConseil :\n"+texteCons(c)+(lp.length?"\nPhotos : "+lp.join(" ; "):"")}).join("\n\n");
+const corps=all=>{let fam0="";return catsUsed().map(c=>{const g={};all.filter(x=>x.c===c).forEach(x=>{(g[nomAff(x.i)]=g[nomAff(x.i)]||[]).push(String(x.n))});
+    const lp=Object.keys(g).map(k=>"n° "+et(g[k])+" ("+k+")"),f=c.fam||"";
+    /* travaux puis commentaires, chacun sous son titre (les pathologies restent écrites comme avant) */
+    const h=f&&f!==fam0?(f==="trav"?"=== TRAVAUX : recommandations par poste, avec les travaux induits ===\n\n":"=== COMMENTAIRES ET PARTICULARITÉS DU BÂTIMENT ===\n\n"):"";fam0=f;
+    return h+titre(c)+"\n"+descClaude(c).map(s=>"• "+s).join("\n")+(f?"":"\nConseil :\n"+texteCons(c))+(lp.length?"\nPhotos : "+lp.join(" ; "):"")}).join("\n\n")};
 function texteEnvoi(all,nbLots){
   let t=entete();
   if(all.length)t+="Photos numérotées dans l'ordre d'envoi"+(nbLots>1?" ("+nbLots+" envois de "+MAXP+" photos au plus)":"")+".\n";
@@ -550,7 +564,7 @@ function hash(s){let h=5381;for(let i=0;i<s.length;i++)h=(Math.imul(h,33)^s.char
 const sigReleve=all=>hash(nomDossier()+"\n"+entete()+corps(all)+"\n"+all.filter(x=>x.p.up===1).map(x=>x.p.f+"="+x.name).join("|")+(visit.fin?"\nfin "+visit.fin:""));
 /* Contrôle pour Claude : chaque pathologie a-t-elle sa photo ? */
 function controlePhotos(){const sans=[];let blocs=false;
-  catsUsed().forEach(c=>ordre(c).forEach(i=>{if(i.bloc)blocs=true;if(!i.ph.length)sans.push(c.s+" : "+(i.bloc?"dictée sans aucune photo":nomAff(i)||"constat vide"))}));
+  catsUsed().filter(c=>!c.fam).forEach(c=>ordre(c).forEach(i=>{if(i.bloc)blocs=true;if(!i.ph.length)sans.push(c.s+" : "+(i.bloc?"dictée sans aucune photo":nomAff(i)||"constat vide"))}));
   let t=sans.length?"CONTRÔLE PHOTOS : "+sans.length+" pathologie"+s_(sans.length)+" sans photo :\n"+sans.map(x=>"- "+x).join("\n")+"\n":blocs?"":"CONTRÔLE PHOTOS : chaque pathologie a au moins une photo.\n";
   /* dictée d'une seule traite : le contrôle se fait phrase par phrase */
   if(blocs)t+="CONTRÔLE PHOTOS des dictées : phrase par phrase, une phrase sans [photo] est une pathologie sans photo.\n";
@@ -754,7 +768,7 @@ const mo=n=>n==null?"?":n>=1e9?(n/1e9).toFixed(1).replace(".",",")+" Go":(n/1e6)
 function photosSansDossier(){const ref=new Set();[visit,...Object.values(gardes)].forEach(d=>d.items.forEach(i=>i.ph.forEach(p=>ref.add(p.f))));return Object.keys(blobs).filter(f=>!ref.has(f)).sort()}
 async function rapportTel(){
   if(!pret){try{await idbAll()}catch(e){}}
-  const L=["Vérification appli Pathologies, version 16, le "+quand(new Date().toISOString())];
+  const L=["Vérification appli Pathologies, version 17, le "+quand(new Date().toISOString())];
   let det="";try{if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues){const h=await navigator.userAgentData.getHighEntropyValues(["model","platformVersion","fullVersionList"]);
     const br=(h.fullVersionList||[]).map(b=>b.brand+" "+b.version).filter(x=>!/Not.?A.?Brand|Chromium/i.test(x)).join(", ");
     if(br||h.model)det=(br||"?")+" · Android "+(h.platformVersion||"?")+" · "+(h.model||"modèle ?")}}catch(e){}
@@ -899,24 +913,31 @@ function fitAll(root){root.querySelectorAll("textarea").forEach(fit)}
 /* vignette d'une photo, avec son numéro (le même que dans le texte dicté et dans le Drive) */
 const vignette=(i,p,n)=>'<span class="vg"><img src="'+esc(srcOf(p))+'" data-v="'+i.id+'|'+p.f+'" alt="Photo'+(n?" "+n:"")+' : '+esc(nomAff(i))+'">'+(n?'<b>'+n+'</b>':'')+'</span>';
 function tuile(c,md,l){const its=itemsOf(c.id),n=its.length,np=its.reduce((a,i)=>a+i.ph.length,0),bl=n===1&&its[0].bloc;
-  const st=n?(bl?"Dictée":n+" relevée"+s_(n))+" · "+np+" photo"+s_(np):l?"Rien de relevé":md?"Toucher pour dicter":c.libreCat?"Aucun constat":shown(c).length+" proposées";
-  return '<button type="button" class="cat'+(n?" has":"")+'" data-c="'+c.id+'"><span>'+esc(c.s)+'</span><small>'+st+'</small></button>'}
+  const st=n?(bl?"Dictée":n+" relevée"+s_(n))+" · "+np+" photo"+s_(np):l?"Rien de relevé":md||c.fam?"Toucher pour dicter":c.libreCat?"Aucun constat":shown(c).length+" proposées";
+  return '<button type="button" class="cat'+(n?" has":"")+(c.fam==="comm"?" large":"")+'" data-c="'+c.id+'"><span>'+esc(c.fam==="comm"?"Dicter les commentaires":c.s)+'</span><small>'+st+'</small></button>'}
 function voirFin(t){const p=$("panel");if(!p||!t)return;const r=t.getBoundingClientRect(),pr=p.getBoundingClientRect(),d=r.bottom-pr.bottom+90;if(d>0)p.scrollTop+=d}
 function render(){
   if(view==="cat"&&!CAT(cur))view="home";
   if(mode==="dictee")edit=false;
   const lect=ro();
   updateBar();majTete();majVeille();
-  $("editBtn").hidden=view==="rel"||view==="dos"||(view==="cat"&&!!CAT(cur).libreCat)||(view==="home"&&mode==="dictee")||(lect&&!edit);$("editBtn").textContent=edit?"Terminer":"Modifier la liste";
+  $("editBtn").hidden=view==="rel"||view==="dos"||(view==="home"&&onglet!=="patho"&&!edit)||(view==="cat"&&!!CAT(cur).libreCat)||(view==="home"&&mode==="dictee")||(lect&&!edit);$("editBtn").textContent=edit?"Terminer":"Modifier la liste";
   const v=$("view");
   if(view==="home"){
     /* l'accueil : juste les catégories ; la liste à cocher en petit, en bas */
-    const md=mode==="dictee",l=lect&&!edit;
-    v.innerHTML=(l?bandeau():'')+(!edit&&!l&&!md?'<p class="sub">Liste à cocher</p>':'')+
-    '<div class="grid">'+(edit?CATS:allCats()).map(c=>tuile(c,md,l)).join("")+(edit||l?'':'<button type="button" class="cat plus" data-act="newAutre"><span>+ Autre catégorie</span><small>Ton titre, '+(md?"ta dictée":"tes constats")+'</small></button>')+'</div>'+
+    const md=mode==="dictee",l=lect&&!edit,og=edit?"patho":onglet;
+    const tabs=edit?'':'<div class="modes onglets" role="tablist" aria-label="Pathologies, travaux ou commentaires">'+[["patho","Pathologies"],["trav","Travaux"],["comm","Commentaires"]].map(([k,t])=>'<button type="button" role="tab" data-onglet="'+k+'" class="'+(og===k?"on":"")+'" aria-selected="'+(og===k)+'">'+t+'</button>').join("")+'</div>';
+    if(og!=="patho"){
+      v.innerHTML=(l?bandeau():'')+tabs+'<div class="grid">'+(og==="trav"?TRAV:COMM).map(c=>tuile(c,md,l)).join("")+'</div>'+
+      (l?'':og==="trav"?'<p class="note">Touche un poste, puis le micro du clavier : dicte les travaux, les métrés et les travaux induits. Les photos se marquent dans le texte.</p>':'<p class="note">Dicte tous tes commentaires d\'affilée : particularités du bâtiment, ce que dit le propriétaire, ce qui reste à confirmer…</p>')+
+      '<p class="note">Version 17 du 10/12/2026</p>';
+    }else{
+    v.innerHTML=(l?bandeau():'')+tabs+(!edit&&!l&&!md?'<p class="sub">Liste à cocher</p>':'')+
+    '<div class="grid">'+(edit?CATS:catsPatho()).map(c=>tuile(c,md,l)).join("")+(edit||l?'':'<button type="button" class="cat plus" data-act="newAutre"><span>+ Autre catégorie</span><small>Ton titre, '+(md?"ta dictée":"tes constats")+'</small></button>')+'</div>'+
     (edit?'<p class="note">Choisis une catégorie pour ajouter ou masquer des pathologies.</p>':l?'':md?'<p class="note">Touche une catégorie, puis le micro du clavier : dicte tout ce que tu vois, avec l\'endroit. Prends tes photos au fil de l\'eau : chacune se marque dans le texte.</p>':'<p class="note">Liste proposée, à valider : « Modifier la liste » pour ajouter ou masquer des pathologies.</p>')+
     (edit||l?'':'<div class="row"><button type="button" class="lnk petit" data-mode="'+(md?"liste":"dictee")+'">'+(md?"Liste à cocher (quand tu ne peux pas parler)":"‹ Revenir à la dictée")+'</button></div>')+
-    '<p class="note">Version 16 du 10/12/2026</p>';
+    '<p class="note">Version 17 du 10/12/2026</p>';
+    }
   }else if(view==="dos"){
     const autresD=Object.values(gardes).filter(d=>d.id!==visit.id);
     const enc=autresD.filter(d=>!d.fin).sort((a,b)=>String(b.debut).localeCompare(String(a.debut)));
@@ -959,7 +980,14 @@ function render(){
       '<p class="dst'+(rd&&rd.c?" "+rd.c:"")+'" id="dst">'+esc(rd?rd.t:"")+'</p>'+(drive&&visit.dossier?lienDossier():'')+(drive?'':'<button type="button" class="lnk" data-act="activation">Activer l\'envoi direct au Drive</button>')+'<p class="st" id="st">'+esc(stTxt)+'</p>'+
       '<p class="note" id="sauvInfo">'+esc(texteSauv())+'</p><div class="row"><button type="button" class="wide" data-act="sauver">Sauvegarder dans le téléphone (zip)</button></div>'+
       (lect?'':'<div class="row"><button type="button" class="main wide" data-act="terminer">C\'est terminé : garder ce dossier</button></div>');
-    catsUsed().forEach(c=>{const its=ordre(c),phs=its.flatMap(i=>i.ph.map(p=>[i,p]));
+    let fam0="";
+    catsUsed().forEach(c=>{const its=ordre(c),phs=its.flatMap(i=>i.ph.map(p=>[i,p])),f=c.fam||"";
+      if(f&&f!==fam0)h+='<h2 class="fam">'+(f==="trav"?"Travaux":"Commentaires")+'</h2>';fam0=f;
+      if(f){h+='<section class="card"><h3>'+esc(titre(c))+'</h3>'+
+        its.map(i=>{const txt=esc(i.constat||(lect?"Photo sans dictée":"Photo sans dictée : touche pour dicter"))+(i.ph.length?' <small class="nph">('+i.ph.length+' photo'+s_(i.ph.length)+')</small>':'');
+          return lect?'<div class="itl"><p class="it">'+txt+'</p></div>':'<div class="itl"><button type="button" class="it" data-it="'+i.id+'">'+txt+'</button><button type="button" class="send itph" data-ph="'+i.id+'" aria-label="Ajouter une photo">+ Photo</button></div>'}).join("")+
+        (phs.length?'<div class="lab">Photos ('+phs.length+')</div><div class="thumbs">'+phs.map(([i,p])=>vignette(i,p,num[p.f])).join("")+'</div>':'')+
+        '<div class="row"><button type="button" data-cd="'+c.id+'">Copier le texte</button></div></section>';return}
       h+='<section class="card"><h3>'+esc(titre(c))+'</h3>'+(c.id==="toit"?'<button type="button" class="chip'+(visit.toitures?" on":"")+'" data-act="toitures"'+(lect?' disabled':'')+'>Plusieurs toitures</button>':'')+
       its.map(i=>{const txt=esc(i.constat||(i.dict?(lect?"Photo sans dictée":"Photo sans dictée : touche pour dicter"):"Autre : constat à écrire"))+(i.ph.length?' <small class="nph">('+i.ph.length+' photo'+s_(i.ph.length)+')</small>':'');
         return lect?'<div class="itl"><p class="it">'+txt+'</p></div>':'<div class="itl"><button type="button" class="it" data-it="'+i.id+'">'+txt+'</button><button type="button" class="send itph" data-ph="'+i.id+'" aria-label="Ajouter une photo à cette pathologie">+ Photo</button></div>'}).join("")+
@@ -992,7 +1020,7 @@ function renderSheet(){
   if(it.bloc){
     const ailleurs=itemsOf(c.id).filter(x=>x!==it).length;
     const hd='<h2>'+esc(c.s)+'</h2>'+
-    '<textarea id="sl" class="dict bloc" aria-label="Ta dictée : '+esc(c.s)+'" placeholder="Touche le micro du clavier et dicte tout ce que tu vois ici, avec l\'endroit. Prends tes photos au fil de l\'eau : chacune se marque dans le texte.">'+esc(it.t)+'</textarea>'+
+    '<textarea id="sl" class="dict bloc" aria-label="Ta dictée : '+esc(c.s)+'" placeholder="'+(c.fam==="trav"?"Touche le micro du clavier et dicte les travaux de ce poste : ce qu\'il faut faire, les métrés, les travaux induits. Prends tes photos au fil de l\'eau : chacune se marque dans le texte.":c.fam==="comm"?"Touche le micro du clavier et dicte tous tes commentaires : particularités du bâtiment, ce que dit le propriétaire, ce qui reste à confirmer…":"Touche le micro du clavier et dicte tout ce que tu vois ici, avec l\'endroit. Prends tes photos au fil de l\'eau : chacune se marque dans le texte.")+'">'+esc(it.t)+'</textarea>'+
     (ailleurs?'<p class="aide">Aussi dans cette catégorie : '+ailleurs+' autre'+s_(ailleurs)+' relevé'+s_(ailleurs)+', dans le Relevé.</p>':'')+
     '<div class="lab">Photos ('+it.ph.length+')</div><div class="thumbs">'+it.ph.map(p=>vignette(it,p,p.m)).join("")+'<button type="button" class="ph-add" data-act="gal">Galerie</button></div>'+
     '<div class="row">'+(c.libreCat?'<button type="button" class="lnk" data-act="voirCat">Titre de la catégorie</button>':'')+'<button type="button" class="del" data-act="rmIt">Tout effacer ici</button></div>'+
@@ -1062,6 +1090,8 @@ document.addEventListener("click",e=>{
   else if(b.dataset.open)ouvrir(b.dataset.open);
   else if(b.dataset.del)supprimer(b.dataset.del,b);
   else if(b.dataset.mode){mode=b.dataset.mode==="liste"?"liste":"dictee";LS.set("pa_mode",mode);edit=false;render();window.scrollTo(0,0)}
+  else if(b.dataset.onglet){onglet=b.dataset.onglet;LS.set("pa_onglet",onglet);edit=false;render()}
+  else if(b.dataset.c&&CAT(b.dataset.c)&&CAT(b.dataset.c).fam&&!edit)dicter(CAT(b.dataset.c));
   else if(b.dataset.c){const c=CAT(b.dataset.c);
     /* dictée : on touche la catégorie, la case s'ouvre ; « Autre catégorie » sans titre : d'abord son titre */
     if(mode==="dictee"&&!edit&&c&&(!c.libreCat||String((autres().find(x=>x.id===c.id)||{}).titre||"").trim()))dicter(c);else{cur=b.dataset.c;go("cat")}}
