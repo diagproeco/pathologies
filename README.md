@@ -17,3 +17,8 @@ La liste à cocher reste accessible en petit, en bas de l'accueil.
 Version 15 : alertes rouges en haut tant que l'envoi au Drive n'est pas activé ou que la mémoire de l'appli n'est pas protégée par le téléphone ;
 « Vérifier ce téléphone » (Mes dossiers) donne un rapport en lecture seule à copier pour Claude, et récupère les photos restées sans dossier ;
 bouton « Nouvelle version prête » ; seule la page de l'appli devient sa copie hors réseau.
+
+Version 16 : la clé de l'envoi au Drive est aussi gardée par le gestionnaire de mots de passe de Google (si la mémoire de l'appli est vidée, l'appli la reprend toute seule ou en un toucher) ;
+sauvegarde zip dans Téléchargements (relevé, photos numérotées comme dans le Drive, dossier.json) toute seule toutes les 10 minutes sans réseau s'il y a du nouveau,
+à « C'est terminé » si des photos ne sont pas au Drive, et avec le bouton « Sauvegarder dans le téléphone » ; « Reprendre une sauvegarde » dans Mes dossiers ;
+alerte rouge quand le téléphone n'a presque plus de place.

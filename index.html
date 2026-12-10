@@ -123,6 +123,8 @@ header .dos.fini small{color:#ffe2b3;opacity:1}
 .majdispo{display:flex;width:100%;border-radius:0;background:var(--g);color:#fff;border:0;font-weight:700;min-height:48px}
 pre.rapport{white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.4;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0}
 ol.etapes{padding-left:22px;margin:8px 0}ol.etapes li{margin:6px 0}
+.veille.conseil{background:var(--g)}
+.veille.conseil button{color:var(--g)}
 .dossier h3{overflow-wrap:anywhere}
 .dossier.ouvert{border:2px solid var(--g)}
 .dossier .sub{margin:2px 0 0}
@@ -148,6 +150,7 @@ textarea.dict.bloc{min-height:200px}
 <div class="toast" id="toast" role="status"></div>
 <input type="file" id="cam" accept="image/*" capture="environment" hidden>
 <input type="file" id="gal" accept="image/*" multiple hidden>
+<input type="file" id="zipIn" accept=".zip,application/zip,application/x-zip-compressed" hidden>
 
 <script>
 {
@@ -309,7 +312,7 @@ lireGardes();
 if(gardes[visit.id]){delete gardes[visit.id];try{localStorage.removeItem(PD+visit.id)}catch(e){}}
 /* Repère (version 15) : depuis quand la mémoire de l'appli existe sur ce téléphone. Si le téléphone la vide, cette date change. */
 let depuis=null;try{depuis=localStorage.getItem("pa_depuis");if(!depuis){depuis=new Date().toISOString();localStorage.setItem("pa_depuis",depuis)}}catch(e){}
-let protege=null;const enWebView=/; wv\)/.test(navigator.userAgent);
+let protege=null,libre=null;const enWebView=/; wv\)/.test(navigator.userAgent);
 /* dossier terminé : protégé, rien ne s'y modifie sans « Rouvrir pour modifier » */
 function ro(){return !!visit.fin}
 const MSG_RO="Dossier terminé : « Rouvrir pour modifier », ou « + Nouveau dossier » pour un autre audit";
@@ -341,7 +344,7 @@ function save(){
 function changed(){
   /* dictée par catégorie : les marques [photo N] suivent les numéros des photos (case ouverte mise à jour si besoin) */
   if(renum()){const ta=$("sl"),it=open&&item(open);if(ta&&it&&it.bloc&&ta.value!==it.t){ta.value=it.t;fit(ta)}}
-  save();updateBar();planifier(8000)}
+  save();updateBar();planifier(8000);verifSauv()}
 function updateBar(){const n=visit.items.length,e=etatDrive();let d="";
   if(drive&&n)d=e.att?" · "+e.att+" à envoyer":e.rel?" · Drive ✓":" · texte à envoyer";
   $("relBtn").innerHTML="Relevé ("+n+")<small>"+e.tot+" photo"+s_(e.tot)+d+"</small>"}
@@ -419,7 +422,7 @@ async function addPhoto(it,file){
   if(it.bloc){const ta=open===it.id?$("sl"):null;if(ta&&ta.value!==it.t)it.t=ta.value;
     const x=photosNum().find(y=>y.p===ph);if(x){ph.m=x.n;const t=String(it.t||"").replace(/\s+$/,"");it.t=(t?t+" ":"")+"[photo "+x.n+"]";it.constat=build(it)}}
   changed();planifier(1500);
-  if(open===it.id)renderSheet();if(view==="rel")render();toast("Photo ajoutée");
+  if(open===it.id)renderSheet();if(view==="rel")render();toast("Photo ajoutée");verifPlace();
 }
 /* Dictée par catégorie : chaque photo est marquée « [photo N] » dans le texte, N étant son numéro dans le relevé et dans le Drive.
    Quand les numéros bougent (photo ajoutée plus haut dans le relevé, photo supprimée…), les marques suivent. */
@@ -706,7 +709,11 @@ function basculer(B){
 }
 function nouveauDossier(nom){const B=newVisit();B.nom=String(nom||"").trim();if(!basculer(B))return;view="home";render();window.scrollTo(0,0);toast(B.nom?"Nouveau dossier : "+B.nom:"Nouveau dossier commencé")}
 function ouvrir(id){const B=gardes[id];if(!B||B.id===visit.id)return;if(!basculer(B))return;view=B.fin?"rel":"home";render();window.scrollTo(0,0);toast("Dossier ouvert : "+(nomD(B)||"sans nom"))}
-function terminer(){syncSheet();if(!visit.items.length)return toast("Rien de relevé dans ce dossier");nettoyer();visit.fin=new Date().toISOString();changed();planifier(1500);render();panneauTermine()}
+function terminer(){syncSheet();if(!visit.items.length)return toast("Rien de relevé dans ce dossier");nettoyer();
+  /* photos pas encore au Drive (pas de réseau, pas de Drive) : une sauvegarde dans le téléphone tout de suite */
+  const e0=etatDrive(),pasTout=!drive||navigator.onLine===false||e0.att>0;
+  visit.fin=new Date().toISOString();changed();planifier(1500);render();panneauTermine();
+  if(pasTout)sauvegarder(visit,true)}
 function rouvrir(){visit.fin=null;changed();render();toast("Dossier rouvert : tu peux le modifier")}
 function supprimer(id,b){const d=gardes[id];if(!d||d.id===visit.id)return;
   if(!b.dataset.sure){const e=etatDe(d),pasDrive=d.items.length>0&&(drive?(e.att>0||!e.rel):!d.envoye);b.dataset.sure=1;
@@ -735,6 +742,8 @@ function majVeille(){const el=$("veille");if(!el)return;const t=[];
   if(enWebView)t.push('<div class="veille"><b>Tu n\'es pas dans l\'appli installée.</b> Ici, ce que tu relèves n\'est pas gardé dans ton appli : ouvre l\'appli Pathologies par son icône.</div>');
   if(!drive)t.push('<div class="veille"><b>Envoi au Drive pas activé :</b> tes photos et ton relevé restent seulement dans ce téléphone.<button type="button" data-act="activation">Activer l\'envoi au Drive</button></div>');
   if(protege===false)t.push('<div class="veille"><b>Mémoire de l\'appli pas protégée :</b> le téléphone peut la vider.<button type="button" data-act="proteger">Que faire ?</button></div>');
+  if(libre!=null&&libre<1e9)t.push('<div class="veille"><b>Presque plus de place sur le téléphone :</b> il reste environ '+mo(libre)+' pour l\'appli. Libère de la place (photos, vidéos, applis), sinon le téléphone peut vider la mémoire de l\'appli et les sauvegardes ne pourront plus se faire.</div>');
+  if(drive&&gestionnaireOk()&&!cleGardee())t.push('<div class="veille conseil"><b>Plus jamais de code à copier :</b> garde la clé de l\'envoi au Drive dans Google, comme un mot de passe.<button type="button" data-act="garderCle">Garder la clé dans Google</button></div>');
   const h=t.join("");if(el.innerHTML!==h)el.innerHTML=h}
 function verifierProtection(demander){try{if(!navigator.storage||!navigator.storage.persisted){majVeille();return}
   navigator.storage.persisted().then(p=>{if(p){protege=true;majVeille();return}
@@ -745,7 +754,7 @@ const mo=n=>n==null?"?":n>=1e9?(n/1e9).toFixed(1).replace(".",",")+" Go":(n/1e6)
 function photosSansDossier(){const ref=new Set();[visit,...Object.values(gardes)].forEach(d=>d.items.forEach(i=>i.ph.forEach(p=>ref.add(p.f))));return Object.keys(blobs).filter(f=>!ref.has(f)).sort()}
 async function rapportTel(){
   if(!pret){try{await idbAll()}catch(e){}}
-  const L=["Vérification appli Pathologies, version 15, le "+quand(new Date().toISOString())];
+  const L=["Vérification appli Pathologies, version 16, le "+quand(new Date().toISOString())];
   let det="";try{if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues){const h=await navigator.userAgentData.getHighEntropyValues(["model","platformVersion","fullVersionList"]);
     const br=(h.fullVersionList||[]).map(b=>b.brand+" "+b.version).filter(x=>!/Not.?A.?Brand|Chromium/i.test(x)).join(", ");
     if(br||h.model)det=(br||"?")+" · Android "+(h.platformVersion||"?")+" · "+(h.model||"modèle ?")}}catch(e){}
@@ -765,6 +774,9 @@ async function rapportTel(){
   L.push("Bases du site : "+bases);
   const nb=Object.keys(blobs).length,taille=Object.values(blobs).reduce((a,b)=>a+(b.size||0),0);
   L.push("Photos dans le téléphone : "+nb+" ("+mo(taille)+"), dont "+photosSansDossier().length+" sans dossier");
+  L.push("Gestionnaire de mots de passe : "+(gestionnaireOk()?"disponible":"pas disponible")+" · clé gardée par Google : "+(cleGardee()?"oui":"non"));
+  L.push("Sauvegarde zip : "+(visit.sauv?"dernière le "+quand(visit.sauv):"aucune pour le dossier ouvert"));
+  try{const e=await navigator.storage.estimate();L.push("Place libre pour l'appli : "+mo(Math.max(0,e.quota-(e.usage||0))))}catch(e){}
   L.push("Réseau : "+(navigator.onLine===false?"non":"oui"));
   return L.join("\n");
 }
@@ -784,6 +796,102 @@ function recupererPhotos(){const fs=photosSansDossier();if(!fs.length)return toa
   const num={};photosNum().forEach(x=>{num[x.p.f]=x.n});it.ph.forEach(p=>{p.m=num[p.f]});
   it.t="Photos retrouvées dans le téléphone, sans leur relevé : "+it.ph.map(p=>"[photo "+p.m+"]").join(" ");it.constat=build(it);
   changed();planifier(1500);view="rel";render();window.scrollTo(0,0);toast(fs.length+" photo"+s_(fs.length)+" récupérée"+s_(fs.length))}
+
+/* ---------- Clé de l'envoi au Drive gardée par Google (version 16) ----------
+   La clé est aussi enregistrée dans le gestionnaire de mots de passe de Google, hors de la mémoire de l'appli :
+   si le téléphone vide cette mémoire, l'appli la reprend toute seule (ou en un toucher). */
+const ID_CLE="Envoi Drive Pathologies";
+const gestionnaireOk=()=>typeof window.PasswordCredential==="function"&&!!(navigator.credentials&&navigator.credentials.store&&navigator.credentials.get);
+function cleGardee(){try{return localStorage.getItem("pa_cle_gardee")==="1"}catch(e){return false}}
+async function garderCle(){if(!drive||!gestionnaireOk())return false;
+  try{await navigator.credentials.store(new PasswordCredential({id:ID_CLE,name:"Appli Pathologies : envoi au Drive",password:btoa(JSON.stringify({u:drive.u,k:drive.k}))}));
+    try{localStorage.setItem("pa_cle_gardee","1")}catch(e){}majVeille();return true}catch(e){return false}}
+async function reprendreCle(interactif){
+  if(drive)return true;if(!gestionnaireOk())return false;
+  try{const c=await navigator.credentials.get({password:true,mediation:interactif?"optional":"silent"});
+    if(c&&c.password&&(await lireTexte(c.password))===true){try{localStorage.setItem("pa_cle_gardee","1")}catch(e){}
+      essai=0;dErr="";majVeille();render();planifier(1000);toast("Envoi au Drive reconnecté tout seul",3500);return true}}catch(e){}
+  return false}
+
+/* ---------- Place libre (version 16) : alerte quand le téléphone n'a presque plus de place ---------- */
+function verifPlace(){try{if(!navigator.storage||!navigator.storage.estimate)return;
+  navigator.storage.estimate().then(e=>{if(!e||e.quota==null)return;libre=Math.max(0,e.quota-(e.usage||0));majVeille()}).catch(()=>{})}catch(e){}}
+
+/* ---------- Sauvegarde zip dans le téléphone (version 16) ----------
+   Un fichier zip dans Téléchargements, hors de la mémoire de l'appli : si le téléphone vide cette mémoire, la sauvegarde reste.
+   Dedans : Relevé.txt (comme dans le Drive), les photos numérotées comme dans le Drive, et dossier.json pour reprendre le dossier dans l'appli.
+   Toute seule toutes les 10 minutes sans réseau (ou sans Drive) s'il y a du nouveau, et à « C'est terminé » si tout n'est pas au Drive. */
+const INTERVALLE_SAUV=10*60*1000;
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function heureDos(d){return{t:(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),j:((Math.max(1980,d.getFullYear())-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate()}}
+/* zip « stocké » (les photos JPEG sont déjà compressées) : ouvert partout, et par l'appli pour reprendre la sauvegarde */
+async function fairZip(fs){const enc=new TextEncoder(),parts=[],cen=[],h=heureDos(new Date());let off=0;
+  for(const f of fs){const nom=enc.encode(f.nom),data=typeof f.d==="string"?enc.encode(f.d):new Uint8Array(await f.d.arrayBuffer()),crc=crc32(data);
+    const l=new DataView(new ArrayBuffer(30));l.setUint32(0,0x04034b50,true);l.setUint16(4,20,true);l.setUint16(6,0x0800,true);l.setUint16(10,h.t,true);l.setUint16(12,h.j,true);
+    l.setUint32(14,crc,true);l.setUint32(18,data.length,true);l.setUint32(22,data.length,true);l.setUint16(26,nom.length,true);
+    parts.push(l.buffer,nom,data);
+    const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(12,h.t,true);c.setUint16(14,h.j,true);
+    c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,nom.length,true);c.setUint32(42,off,true);
+    cen.push(c.buffer,nom);off+=30+nom.length+data.length}
+  const taille=cen.reduce((a,p)=>a+p.byteLength,0),e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,fs.length,true);e.setUint16(10,fs.length,true);e.setUint32(12,taille,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cen,e.buffer],{type:"application/zip"})}
+async function lireZip(blob){
+  const base=Math.max(0,blob.size-65558),fin=new DataView(await blob.slice(base).arrayBuffer());let e=-1;
+  for(let i=fin.byteLength-22;i>=0;i--)if(fin.getUint32(i,true)===0x06054b50){e=i;break}
+  if(e<0)throw new Error("zip");
+  const nb=fin.getUint16(e+10,true),tc=fin.getUint32(e+12,true),oc=fin.getUint32(e+16,true);
+  const cd=new DataView(await blob.slice(oc,oc+tc).arrayBuffer()),dec=new TextDecoder(),out={};let q=0;
+  for(let k=0;k<nb;k++){if(cd.getUint32(q,true)!==0x02014b50)throw new Error("zip");
+    const meth=cd.getUint16(q+10,true),tz=cd.getUint32(q+20,true),nl=cd.getUint16(q+28,true),xl=cd.getUint16(q+30,true),cl=cd.getUint16(q+32,true),lo=cd.getUint32(q+42,true);
+    const nom=dec.decode(new Uint8Array(cd.buffer,q+46,nl)),lh=new DataView(await blob.slice(lo,lo+30).arrayBuffer()),deb=lo+30+lh.getUint16(26,true)+lh.getUint16(28,true);
+    if(meth===0)out[nom]=blob.slice(deb,deb+tz);
+    else if(meth===8&&typeof DecompressionStream!=="undefined")out[nom]=await new Response(blob.slice(deb,deb+tz).stream().pipeThrough(new DecompressionStream("deflate-raw"))).blob();
+    q+=46+nl+xl+cl}
+  return out}
+const sigSauv=d=>hash(JSON.stringify([d.nom,d.fin,d.cons,d.autres,d.toitures,d.items.map(i=>[i.id,i.t,i.constat,i.zones,i.ph.map(p=>p.f)])]));
+function contenuSauvegarde(d){return avec(d,()=>{const all=photosNum(),noms={};all.forEach(x=>{noms[x.p.f]=x.name});
+  const fs=[{nom:"Relevé.txt",d:texteDrive(all)},{nom:"dossier.json",d:JSON.stringify({appli:"Pathologies audit",version:16,sauvegarde:new Date().toISOString(),photos:noms,dossier:d})}];
+  all.forEach(x=>{const b=blobs[x.p.f];if(b)fs.push({nom:x.name,d:b})});return fs})}
+function nomZip(d){const n=new Date(),p=x=>String(x).padStart(2,"0");return propre("Pathologies "+avec(d,nomDossier)+" sauvegarde "+p(n.getHours())+"h"+p(n.getMinutes()))+".zip"}
+function telecharger(b,nom){const u=URL.createObjectURL(b),a=document.createElement("a");a.href=u;a.download=nom;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),120000)}
+let sauvEnCours=false,aSauverDepuis=null;
+async function sauvegarder(d,auto){
+  if(sauvEnCours||!d.items.length)return false;sauvEnCours=true;
+  try{const z=await fairZip(contenuSauvegarde(d)),nom=nomZip(d);telecharger(z,nom);
+    d.sauv=new Date().toISOString();d.sauvSig=sigSauv(d);
+    if(d===visit)save();else if(gardes[d.id]===d)garderD(d);
+    const el=$("sauvInfo");if(el&&d===visit)el.textContent=texteSauv();
+    toast((auto?"Sauvegarde automatique":"Sauvegardé")+" dans Téléchargements : "+nom,4500);verifPlace();return true}
+  catch(e){toast("Sauvegarde impossible : "+(e&&e.message||"erreur"),4500);return false}
+  finally{sauvEnCours=false}}
+const texteSauv=()=>visit.sauv?"Dernière sauvegarde dans le téléphone : "+quand(visit.sauv)+(visit.sauvSig===sigSauv(visit)?".":", du nouveau depuis."):"Pas encore de sauvegarde dans le téléphone.";
+/* faut-il une sauvegarde ? pas de réseau, pas de Drive ou Drive en erreur, quelque chose pas encore au Drive, et du nouveau depuis la dernière */
+function besoinSauv(){const d=visit;if(!d.items.length||ro())return false;
+  if(!(navigator.onLine===false||!drive||!!dErr))return false;
+  if(drive){const e=etatDrive();if(!e.att&&e.rel)return false}
+  return d.sauvSig!==sigSauv(d)}
+function verifSauv(){if(!pret)return;if(!besoinSauv()){aSauverDepuis=null;return}
+  if(!aSauverDepuis)aSauverDepuis=Date.now();
+  if(Date.now()-aSauverDepuis>=INTERVALLE_SAUV){aSauverDepuis=null;sauvegarder(visit,true)}}
+function idbPutSur(k,v){return new Promise(r=>{if(!idb)return r(false);try{const tx=idb.transaction("p","readwrite");tx.objectStore("p").put(v,k);tx.oncomplete=()=>r(true);tx.onerror=tx.onabort=()=>r(false)}catch(e){r(false)}})}
+/* reprendre une sauvegarde : le dossier revient dans l'appli avec ses photos ; s'il y est déjà, il revient à côté, en copie (rien n'est écrasé) */
+async function reprendreSauvegarde(f){
+  const pasBon=()=>toast("Ce fichier n'est pas une sauvegarde de l'appli Pathologies",4000);
+  let z,o;try{z=await lireZip(f);o=JSON.parse(await z["dossier.json"].text())}catch(e){return pasBon()}
+  const d=o&&o.dossier;if(!d||!Array.isArray(d.items)||typeof d.id!=="string")return pasBon();
+  prepare(d);
+  if(!idb){try{idb=await (idbReady||(idbReady=idbOpen().then(x=>(idb=x))))}catch(e){}}
+  const copie=d.id===visit.id||!!gardes[d.id];
+  if(copie){d.id="v"+Date.now();d.nom=(nomD(d)||"Dossier")+" (sauvegarde du "+quand(o.sauvegarde)+")";d.relSig=null;d.dossier=null}
+  let manque=0;
+  for(const i of d.items)for(const ph of i.ph){const nom=(o.photos||{})[ph.f],b=nom&&z[nom];if(!b){manque++;continue}
+    const blob=new Blob([b],{type:"image/jpeg"});if(copie){ph.f=uid("f");ph.up=0}
+    blobs[ph.f]=blob;await idbPutSur(ph.f,blob)}
+  if(!basculer(d))return;
+  view="rel";render();window.scrollTo(0,0);planifier(1500);
+  toast("Sauvegarde reprise : "+(nomD(d)||"dossier")+(manque?" ("+manque+" photo"+s_(manque)+" manquante"+s_(manque)+")":""),4500)}
 
 /* ---------- Affichage ---------- */
 function fit(t){t.style.height="auto";t.style.height=Math.max(88,t.scrollHeight+2)+"px"}
@@ -808,7 +916,7 @@ function render(){
     '<div class="grid">'+(edit?CATS:allCats()).map(c=>tuile(c,md,l)).join("")+(edit||l?'':'<button type="button" class="cat plus" data-act="newAutre"><span>+ Autre catégorie</span><small>Ton titre, '+(md?"ta dictée":"tes constats")+'</small></button>')+'</div>'+
     (edit?'<p class="note">Choisis une catégorie pour ajouter ou masquer des pathologies.</p>':l?'':md?'<p class="note">Touche une catégorie, puis le micro du clavier : dicte tout ce que tu vois, avec l\'endroit. Prends tes photos au fil de l\'eau : chacune se marque dans le texte.</p>':'<p class="note">Liste proposée, à valider : « Modifier la liste » pour ajouter ou masquer des pathologies.</p>')+
     (edit||l?'':'<div class="row"><button type="button" class="lnk petit" data-mode="'+(md?"liste":"dictee")+'">'+(md?"Liste à cocher (quand tu ne peux pas parler)":"‹ Revenir à la dictée")+'</button></div>')+
-    '<p class="note">Version 15 du 10/12/2026</p>';
+    '<p class="note">Version 16 du 10/12/2026</p>';
   }else if(view==="dos"){
     const autresD=Object.values(gardes).filter(d=>d.id!==visit.id);
     const enc=autresD.filter(d=>!d.fin).sort((a,b)=>String(b.debut).localeCompare(String(a.debut)));
@@ -820,6 +928,7 @@ function render(){
       (autresD.length?'':'<p class="note">Quand tu termines un dossier ou que tu en commences un autre, il se range ici, avec ses photos.</p>')+
       '<p class="note" id="place"></p>'+
       '<p class="note">Mémoire de l\'appli sur ce téléphone depuis le '+esc(depuis?quand(depuis):"?")+(protege===true?" · protégée":protege===false?" · pas protégée":"")+'.</p>'+
+      '<div class="row"><button type="button" class="wide" data-act="reprendreZip">Reprendre une sauvegarde (zip)</button></div>'+
       '<div class="row"><button type="button" class="lnk petit" data-act="verif">Vérifier ce téléphone</button></div>';
     placeTel();
   }else if(view==="cat"){
@@ -848,6 +957,7 @@ function render(){
     const all=photosNum(),tp=all.length,rd=resumeDrive(),num={};all.forEach(x=>{num[x.p.f]=x.n});
     h+='<p class="total">'+tp+' photo'+s_(tp)+' au total</p><div class="row"><button type="button" class="send wide" data-act="send">Envoyer à Claude</button><button type="button" class="wide" data-act="copyAll">Copier tout</button></div>'+
       '<p class="dst'+(rd&&rd.c?" "+rd.c:"")+'" id="dst">'+esc(rd?rd.t:"")+'</p>'+(drive&&visit.dossier?lienDossier():'')+(drive?'':'<button type="button" class="lnk" data-act="activation">Activer l\'envoi direct au Drive</button>')+'<p class="st" id="st">'+esc(stTxt)+'</p>'+
+      '<p class="note" id="sauvInfo">'+esc(texteSauv())+'</p><div class="row"><button type="button" class="wide" data-act="sauver">Sauvegarder dans le téléphone (zip)</button></div>'+
       (lect?'':'<div class="row"><button type="button" class="main wide" data-act="terminer">C\'est terminé : garder ce dossier</button></div>');
     catsUsed().forEach(c=>{const its=ordre(c),phs=its.flatMap(i=>i.ph.map(p=>[i,p]));
       h+='<section class="card"><h3>'+esc(titre(c))+'</h3>'+(c.id==="toit"?'<button type="button" class="chip'+(visit.toitures?" on":"")+'" data-act="toitures"'+(lect?' disabled':'')+'>Plusieurs toitures</button>':'')+
@@ -980,6 +1090,9 @@ document.addEventListener("click",e=>{
   else if(a==="verif")panneauVerif();
   else if(a==="copierRapport"){if(panneauVerif.t)copy(panneauVerif.t,"Copié : colle-le dans la conversation avec Claude")}
   else if(a==="recuperer")recupererPhotos();
+  else if(a==="garderCle"){garderCle().then(ok=>toast(ok?"Si Chrome te le propose, touche « Enregistrer »":"Ce téléphone ne peut pas garder la clé",4500))}
+  else if(a==="sauver")sauvegarder(visit,false);
+  else if(a==="reprendreZip")$("zipIn").click();
   else if(b.id==="maj")location.reload();
   else if(a==="autre"){const c=CAT(cur);const it=addItem(c,{n:"Autre",c:"",libre:1});render();openSheet(it.id);const t=$("sl");if(t)t.focus()}
   else if(a==="newAutre"){nettoyer();const id=uid("x");autres().push({id,titre:""});changed();cur=id;edit=false;go("cat");const t=$("atitre");if(t)t.focus()}
@@ -996,7 +1109,7 @@ document.addEventListener("click",e=>{
   else if(a==="send")envoyerClaude();
   else if(a==="share")partager();
   else if(a==="copyMsg")copy(msgClaude(),"Message copié");
-  else if(a==="activation")panneauActivation();
+  else if(a==="activation"){(async()=>{if(await reprendreCle(true))return;panneauActivation()})()}
   else if(a==="encore"){const it=item(open);if(!it)return;if(!it.t.trim()&&!it.ph.length){const t=$("sl");if(t)t.focus();return}dicter(CAT(it.cat))}
   else if(a==="activerColle")essaiActivation(true);
   else if(a==="newPat"){const c=CAT(cur);showPanel('<h2>Nouvelle pathologie</h2><p class="sub">'+esc(c.t)+'</p><label for="nn">Nom court</label><input type="text" id="nn" placeholder="Ex. : Fissure en escalier"><label for="nc">Constat</label><textarea id="nc" placeholder="Ex. : Présence d\'une fissure en escalier"></textarea><p class="note">Le lieu choisi s\'ajoute à la fin de la phrase.</p><div class="row"><button type="button" data-act="close">Annuler</button><button type="button" class="main" data-act="savePat">Enregistrer</button></div>')}
@@ -1017,6 +1130,7 @@ document.addEventListener("input",e=>{
   else if(t.id==="lienAct")essaiActivation(false);
   else if(t.id==="atitre"){const a=autres().find(x=>x.id===cur);if(!a)return;a.titre=t.value;changed();const h=$("ct");if(h)h.textContent=t.value.trim()||"Autre catégorie"}
 });
+$("zipIn").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];e.target.value="";if(f)reprendreSauvegarde(f)});
 ["cam","gal"].forEach(id=>$(id).addEventListener("change",async e=>{
   const files=[...e.target.files];e.target.value="";const it=item(photoFor);if(!it)return;
   for(const f of files)await addPhoto(it,f);
@@ -1046,7 +1160,7 @@ window.addEventListener("pageshow",e=>{if(e.persisted)reprendre()});
 
 /* ---------- Démarrage ---------- */
 function apresActivation(act){
-  majVeille();
+  majVeille();if(act===true)garderCle();
   if(act===true){showPanel('<h2>Envoi direct activé</h2><p>Sur ce téléphone, le relevé et les photos partent maintenant tout seuls dans ton Drive pro, dossier « Pathologies audit », dès qu\'il y a du réseau.</p><p class="dst" id="tst">Vérification de la connexion…</p><div class="row"><button type="button" class="main" data-act="close">OK</button></div>');testDrive();essai=0;dErr="";updateBar();planifier(1500)}
   else if(act==="bad"||act==="coupe")toast("Lien d'activation abîmé : colle plutôt la clé envoyée par Claude (Relevé, Activer l'envoi direct)");
 }
@@ -1059,7 +1173,9 @@ window.addEventListener("hashchange",()=>apresActivation(activer()));
 (async()=>{idb=await (idbReady||(idbReady=idbOpen().then(d=>(idb=d))));await idbAll();pret=true;render();if(open)renderSheet();planifier(1500)})();
 window.addEventListener("online",()=>{essai=0;dErr="";planifier(300)});
 window.addEventListener("offline",()=>majDrive());
-verifierProtection(false);
+verifierProtection(false);verifPlace();
+if(!drive)reprendreCle(false);
+setInterval(verifSauv,30000);setInterval(verifPlace,300000);
 /* nouvelle version de l'appli installée pendant qu'elle est ouverte : un bouton pour l'ouvrir, sans rien effacer */
 try{if("serviceWorker" in navigator){const avait=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(avait)$("maj").hidden=false})}}catch(e){}
 if("serviceWorker" in navigator)window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})});
