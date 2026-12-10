@@ -1,12 +1,13 @@
 /* Pathologies audit : garde une copie de l'appli pour l'ouvrir sans réseau.
    Page : réseau d'abord, toujours la dernière version (3,5 s au plus), sinon la copie ; le reste : la copie d'abord. */
-const CACHE = "pathologies-v13";
+const CACHE = "pathologies-v14";
 const FICHIERS = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png", "./icon-180.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FICHIERS)).then(() => self.skipWaiting()));
 });
+/* Ne supprime que les anciennes copies de cette appli : les autres applis du site (Visite, Repas…) gardent les leurs. */
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== CACHE).map((x) => caches.delete(x)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x.indexOf("pathologies-") === 0 && x !== CACHE).map((x) => caches.delete(x)))).then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", (e) => {
   const r = e.request;

@@ -7,3 +7,9 @@ Les visites et les photos sont gardées dans le téléphone. Une fois l'envoi di
 (clé ou lien d'activation, collé une fois dans l'appli), elles partent toutes seules dans le Google Drive de Diagproeco,
 dossier « Pathologies audit », par un script Google privé protégé par une clé. La clé n'est jamais stockée ici ;
 l'adresse du script n'y figure que chiffrée avec la clé (AES-GCM), donc illisible sans elle.
+
+Version 14 : un dossier par audit. « C'est terminé » range le dossier dans le téléphone, protégé (bouton « Rouvrir pour modifier »),
+et on en commence un autre ; « Mes dossiers » (le nom du dossier, en haut) les liste, avec leur état dans le Drive et un bouton
+« Supprimer du téléphone ». Chaque dossier garde son propre dossier dans le Drive, et l'envoi continue même quand un autre dossier est ouvert.
+Dictée : une seule case par catégorie ; chaque photo s'y marque « [photo N] », N étant son numéro dans le relevé et dans le Drive.
+La liste à cocher reste accessible en petit, en bas de l'accueil.
